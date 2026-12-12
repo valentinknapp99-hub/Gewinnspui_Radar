@@ -4,7 +4,8 @@
 Läuft ohne Webserver und ohne SQLite-DB:
 1. Quellen aus ``data/sources.json`` (und der lokalen DB, falls vorhanden) lesen
 2. Items abrufen und mit dem bestehenden Parser prüfen
-3. Nur direkte Instagram-Beiträge/Reels ohne externe Website-Teilnahme zulassen
+3. Instagram-Gewinnspiele ohne externe Website-Teilnahme zulassen
+   (auch wenn Google News zunächst einen Redirect-Link liefert)
 4. Story-Pflicht und mehr als 1 Markierung sofort überspringen
 5. Treffer ab ``TELEGRAM_MIN_SCORE`` mit ``PRIMARY_TAG_HANDLE`` kommentieren
    und strukturiert an Telegram senden
@@ -68,7 +69,11 @@ from app.services.sent_history import (  # noqa: E402
 from app.services.source_store import merged_sources  # noqa: E402
 
 INSTAGRAM_HOSTS = {"instagram.com", "m.instagram.com"}
-INSTAGRAM_POST_SEGMENTS = ("/p/", "/reel/", "/reels/", "/tv/")
+GOOGLE_NEWS_HOSTS = {"news.google.com"}
+INSTAGRAM_URL_IN_TEXT_RE = re.compile(
+    r"https?://(?:www\.|m\.)?instagram\.com/[^\s\"'<>)\]]+",
+    re.IGNORECASE,
+)
 EXTERNAL_ENTRY_PATTERN = re.compile(
     r"\b("
     r"teilnahme\s*(über|auf|via|per)\s*(unsere\s*)?(website|webseite|homepage|blog|formular|landingpage)"
@@ -78,38 +83,63 @@ EXTERNAL_ENTRY_PATTERN = re.compile(
     r")\b",
     re.IGNORECASE,
 )
+INSTAGRAM_CONTEXT_RE = re.compile(
+    r"\b(instagram|insta|ig|reel|reels|kommentar\s+markieren|freund(e)?\s+markieren)\b",
+    re.IGNORECASE,
+)
 
 
 def _log(message: str = "") -> None:
     print(message, flush=True)
 
 
-def _is_direct_instagram_url(url: str) -> bool:
-    """Prüft, ob die Ziel-URL direkt auf einen Instagram-Post oder ein Reel zeigt."""
-    if not url:
-        return False
+def _get_host(url: str) -> str:
     try:
-        parsed = urlparse(url.strip())
+        parsed = urlparse((url or "").strip())
     except ValueError:
-        return False
-
+        return ""
     if parsed.scheme.lower() not in {"http", "https"}:
-        return False
-
-    host = (parsed.netloc or "").lower().removeprefix("www.")
-    if host not in INSTAGRAM_HOSTS:
-        return False
-
-    path = (parsed.path or "").lower()
-    return any(segment in path for segment in INSTAGRAM_POST_SEGMENTS)
+        return ""
+    return (parsed.netloc or "").lower().removeprefix("www.")
 
 
-def _requires_external_website(title: str, description: str, target_url: str) -> bool:
-    """Erkennt Hinweise auf eine externe Teilnahme außerhalb des Instagram-Posts."""
-    if not _is_direct_instagram_url(target_url):
-        return True
+def _extract_instagram_url_from_text(text: str) -> str | None:
+    match = INSTAGRAM_URL_IN_TEXT_RE.search(text or "")
+    if not match:
+        return None
+    cleaned = match.group(0).rstrip(".,;!?")
+    return canonical_url(cleaned)
+
+
+def _resolve_target_url(title: str, description: str, candidate_url: str) -> str:
+    """Bevorzugt einen direkten Instagram-Link, falls vorhanden."""
+    norm_url = canonical_url(candidate_url)
+    host = _get_host(norm_url)
+    if host in INSTAGRAM_HOSTS:
+        return norm_url
+
+    embedded_ig = _extract_instagram_url_from_text(f"{title}\n{description}")
+    if embedded_ig:
+        return embedded_ig
+
+    return norm_url
+
+
+def _is_allowed_instagram_item(title: str, description: str, target_url: str) -> bool:
+    """Prüft, ob der Eintrag ein Instagram-Gewinnspiel ohne externe Teilnahme ist."""
     combined = f"{title}\n{description}"
-    return bool(EXTERNAL_ENTRY_PATTERN.search(combined))
+    if EXTERNAL_ENTRY_PATTERN.search(combined):
+        return False
+
+    host = _get_host(target_url)
+    if host in INSTAGRAM_HOSTS:
+        return True
+
+    # Google-News-Redirect-Links zulassen, wenn erkennbar ein Instagram-Beitrag gemeint ist
+    if host in GOOGLE_NEWS_HOSTS and INSTAGRAM_CONTEXT_RE.search(combined):
+        return True
+
+    return False
 
 
 def _format_structured_summary(giveaway: Giveaway, primary_handle: str) -> str:
@@ -147,7 +177,7 @@ def _format_structured_summary(giveaway: Giveaway, primary_handle: str) -> str:
     )
 
 
-async def _fetch_all(sources: list[dict[str, Any]], concurrency: int = 5):
+async def _fetch_all(sources: list[dict[str, Any]], concurrency: int = 2):
     semaphore = asyncio.Semaphore(concurrency)
 
     async def worker(source: dict[str, Any]):
@@ -254,8 +284,12 @@ async def run_scan(args: argparse.Namespace) -> int:
         for candidate in candidates:
             if not fetcher.matches_keyword(candidate.title, candidate.description):
                 continue
-            cand_url = canonical_url(candidate.url)
-            if _requires_external_website(candidate.title, candidate.description, cand_url):
+            resolved_url = _resolve_target_url(
+                candidate.title, candidate.description, candidate.url
+            )
+            if not _is_allowed_instagram_item(
+                candidate.title, candidate.description, resolved_url
+            ):
                 non_instagram_or_external += 1
                 continue
             items_seen += 1
@@ -263,7 +297,7 @@ async def run_scan(args: argparse.Namespace) -> int:
 
     _log(
         f"🔎 Geprüfte Instagram-Meldungen: {items_seen} "
-        f"(ohne direkten IG-Post/mit externer Seite verworfen: {non_instagram_or_external})"
+        f"(ohne IG-Bezug/mit externer Seite verworfen: {non_instagram_or_external})"
     )
 
     analyses = await _analyze_all(fetched) if fetched else []
@@ -284,8 +318,8 @@ async def run_scan(args: argparse.Namespace) -> int:
     sent_items: list[dict[str, Any]] = []
 
     for source, candidate, data in analyses:
-        target_url = canonical_url(candidate.url)
-        if _requires_external_website(candidate.title, candidate.description, target_url):
+        target_url = _resolve_target_url(candidate.title, candidate.description, candidate.url)
+        if not _is_allowed_instagram_item(candidate.title, candidate.description, target_url):
             counters["non_ig_or_external"] += 1
             continue
 
