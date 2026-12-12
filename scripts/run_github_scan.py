@@ -7,9 +7,10 @@ Läuft ohne Webserver und ohne SQLite-DB:
 3. Instagram-Gewinnspiele ohne externe Website-Teilnahme zulassen
    (auch wenn Google News zunächst einen Redirect-Link liefert)
 4. Story-Pflicht und mehr als 1 Markierung sofort überspringen
-5. Treffer ab ``TELEGRAM_MIN_SCORE`` mit ``PRIMARY_TAG_HANDLE`` kommentieren
+5. Tech-Produkte und Sachpreise bevorzugen; reine Tickets/Events aussortieren
+6. Treffer ab ``TELEGRAM_MIN_SCORE`` mit ``PRIMARY_TAG_HANDLE`` kommentieren
    und strukturiert an Telegram senden
-6. Geprüfte URLs in ``data/sent_history.json`` merken (kein Doppel-Versand)
+7. Geprüfte URLs in ``data/sent_history.json`` merken (kein Doppel-Versand)
 
 Beispiel:
     python scripts/run_github_scan.py
@@ -87,6 +88,23 @@ INSTAGRAM_CONTEXT_RE = re.compile(
     r"\b(instagram|insta|ig|reel|reels|kommentar\s+markieren|freund(e)?\s+markieren)\b",
     re.IGNORECASE,
 )
+TECH_AND_GOODS_PATTERN = re.compile(
+    r"\b("
+    r"iphone|samsung|galaxy|pixel|smartphone|handy|tablet|ipad|laptop|notebook|macbook|"
+    r"kopfhörer|headphones|airpods|earbuds|speaker|lautsprecher|soundbar|kamera|cam|"
+    r"playstation|ps5|xbox|nintendo|switch|konsole|gaming|monitor|tv|fernseher|"
+    r"smartwatch|uhr|roboter|staubsauger|kaffeemaschine|airfryer|heißluftfritteuse|"
+    r"sachpreis|produkt|gadget|hardware|zubehör|werkzeug"
+    r")\b",
+    re.IGNORECASE,
+)
+TICKET_OR_EVENT_PATTERN = re.compile(
+    r"\b("
+    r"ticket|tickets|eintrittskarte|eintrittskarten|konzert|festival|show|event|"
+    r"veranstaltung|bühne|stadion|arena|tour|gästeliste|backstage|vip-pass|festivalticket"
+    r")\b",
+    re.IGNORECASE,
+)
 
 
 def _log(message: str = "") -> None:
@@ -140,6 +158,33 @@ def _is_allowed_instagram_item(title: str, description: str, target_url: str) ->
         return True
 
     return False
+
+
+def _adjust_score_for_preferences(
+    base_score: int, reason: str, prize_text: str, title: str, description: str
+) -> tuple[int, str, bool]:
+    """Bevorzugt Tech/Sachpreise und filtert reine Tickets/Events aus."""
+    combined = f"{prize_text} {title} {description}"
+    has_ticket_or_event = bool(TICKET_OR_EVENT_PATTERN.search(combined))
+    has_tech_or_goods = bool(TECH_AND_GOODS_PATTERN.search(combined))
+
+    adjusted = base_score
+    notes: list[str] = [reason] if reason else []
+
+    if has_tech_or_goods:
+        adjusted += 15
+        notes.append("Tech/Sachpreis-Bonus (+15)")
+
+    # Reine Event-/Ticket-Gewinnspiele ohne klaren Tech-/Sachpreis aussortieren
+    if has_ticket_or_event and not has_tech_or_goods:
+        return 0, "Ticket-/Event-Gewinnspiel herausgefiltert", True
+
+    if has_ticket_or_event:
+        adjusted -= 15
+        notes.append("Ticket/Event-Abzug (-15)")
+
+    clamped = max(0, min(100, adjusted))
+    return clamped, " · ".join(notes), False
 
 
 def _format_structured_summary(giveaway: Giveaway, primary_handle: str) -> str:
@@ -363,6 +408,21 @@ async def run_scan(args: argparse.Namespace) -> int:
             tags_needed=tags_needed,
             today=today,
         )
+
+        score, reason, skip_event_only = _adjust_score_for_preferences(
+            score,
+            reason,
+            str(data.get("prize_description") or ""),
+            candidate.title,
+            candidate.description,
+        )
+        if skip_event_only:
+            counters["below_score"] += 1
+            if not args.dry_run:
+                history.record(
+                    u_hash, t_hash, target_url=target_url, status=STATUS_BELOW_SCORE
+                )
+            continue
 
         if score < min_score:
             counters["below_score"] += 1
