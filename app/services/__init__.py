@@ -1,0 +1,1 @@
+"""Dienste des Gewinnspiel-Radars."""

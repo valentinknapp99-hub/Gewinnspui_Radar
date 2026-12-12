@@ -1,0 +1,28 @@
+{
+  "sources": [
+    {
+      "name": "Google News – Gewinnspiel Österreich",
+      "url": "https://news.google.com/rss/search?q=gewinnspiel+OR+verlosung+wien&hl=de-AT&gl=AT&ceid=AT%3Ade",
+      "type": "rss",
+      "enabled": true
+    },
+    {
+      "name": "Google News – Verlosung Deutschland",
+      "url": "https://news.google.com/rss/search?q=verlosung+gewinnspiel+teilnahmeschluss&hl=de&gl=DE&ceid=DE%3Ade",
+      "type": "rss",
+      "enabled": true
+    },
+    {
+      "name": "Google News – Blog Gewinnspiel",
+      "url": "https://news.google.com/rss/search?q=blog+gewinnspiel+mitmachen&hl=de&gl=DE&ceid=DE%3Ade",
+      "type": "rss",
+      "enabled": true
+    },
+    {
+      "name": "Spielzeug-Portal (Web-Seite)",
+      "url": "https://spielzeug.ch/blog",
+      "type": "web",
+      "enabled": false
+    }
+  ]
+}
