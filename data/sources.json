@@ -1,1 +1,28 @@
-{}
+{
+  "sources": [
+    {
+      "name": "Instagram Gewinnspiel Österreich",
+      "url": "https://news.google.com/rss/search?q=site:instagram.com+(gewinnspiel+OR+verlosung)+%C3%B6sterreich&hl=de-AT&gl=AT&ceid=AT%3Ade",
+      "type": "rss",
+      "enabled": true
+    },
+    {
+      "name": "Instagram Gewinnspiel Wien",
+      "url": "https://news.google.com/rss/search?q=site:instagram.com+(gewinnspiel+OR+verlosung)+wien&hl=de-AT&gl=AT&ceid=AT%3Ade",
+      "type": "rss",
+      "enabled": true
+    },
+    {
+      "name": "Instagram Gewinnspiel Deutschland",
+      "url": "https://news.google.com/rss/search?q=site:instagram.com+(gewinnspiel+OR+verlosung)&hl=de&gl=DE&ceid=DE%3Ade",
+      "type": "rss",
+      "enabled": true
+    },
+    {
+      "name": "Spielzeug-Portal (Web-Seite)",
+      "url": "https://spielzeug.ch/blog",
+      "type": "web",
+      "enabled": false
+    }
+  ]
+}
