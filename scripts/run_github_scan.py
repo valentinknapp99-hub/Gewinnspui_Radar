@@ -2,12 +2,13 @@
 """Headless-Scan für GitHub Actions.
 
 Läuft ohne Webserver und ohne SQLite-DB:
-  1. Quellen aus ``data/sources.json`` (und der lokalen DB, falls vorhanden) lesen
-  2. Items abrufen und mit dem bestehenden Parser prüfen
-  3. Story-Pflicht und mehr als 1 Markierung sofort überspringen
-  4. Treffer ab ``TELEGRAM_MIN_SCORE`` mit ``PRIMARY_TAG_HANDLE`` kommentieren
-     und an Telegram senden (Button „📲 Im Zweitaccount öffnen“)
-  5. Geprüfte URLs in ``data/sent_history.json`` merken (kein Doppel-Versand)
+1. Quellen aus ``data/sources.json`` (und der lokalen DB, falls vorhanden) lesen
+2. Items abrufen und mit dem bestehenden Parser prüfen
+3. Nur direkte Instagram-Beiträge/Reels ohne externe Website-Teilnahme zulassen
+4. Story-Pflicht und mehr als 1 Markierung sofort überspringen
+5. Treffer ab ``TELEGRAM_MIN_SCORE`` mit ``PRIMARY_TAG_HANDLE`` kommentieren
+   und strukturiert an Telegram senden
+6. Geprüfte URLs in ``data/sent_history.json`` merken (kein Doppel-Versand)
 
 Beispiel:
     python scripts/run_github_scan.py
@@ -21,11 +22,13 @@ import asyncio
 import json
 import os
 import random
+import re
 import sys
 import tempfile
 from datetime import date
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
@@ -64,9 +67,84 @@ from app.services.sent_history import (  # noqa: E402
 )
 from app.services.source_store import merged_sources  # noqa: E402
 
+INSTAGRAM_HOSTS = {"instagram.com", "m.instagram.com"}
+INSTAGRAM_POST_SEGMENTS = ("/p/", "/reel/", "/reels/", "/tv/")
+EXTERNAL_ENTRY_PATTERN = re.compile(
+    r"\b("
+    r"teilnahme\s*(über|auf|via|per)\s*(unsere\s*)?(website|webseite|homepage|blog|formular|landingpage)"
+    r"|extern(es|e|er)?\s*(formular|link|website|webseite|teilnahme)"
+    r"|auf\s+(unserer\s+)?(website|webseite|homepage)\s+(ausfüllen|teilnehmen|mitmachen)"
+    r"|google\s*forms|typeform|surveymonkey"
+    r")\b",
+    re.IGNORECASE,
+)
+
 
 def _log(message: str = "") -> None:
     print(message, flush=True)
+
+
+def _is_direct_instagram_url(url: str) -> bool:
+    """Prüft, ob die Ziel-URL direkt auf einen Instagram-Post oder ein Reel zeigt."""
+    if not url:
+        return False
+    try:
+        parsed = urlparse(url.strip())
+    except ValueError:
+        return False
+
+    if parsed.scheme.lower() not in {"http", "https"}:
+        return False
+
+    host = (parsed.netloc or "").lower().removeprefix("www.")
+    if host not in INSTAGRAM_HOSTS:
+        return False
+
+    path = (parsed.path or "").lower()
+    return any(segment in path for segment in INSTAGRAM_POST_SEGMENTS)
+
+
+def _requires_external_website(title: str, description: str, target_url: str) -> bool:
+    """Erkennt Hinweise auf eine externe Teilnahme außerhalb des Instagram-Posts."""
+    if not _is_direct_instagram_url(target_url):
+        return True
+    combined = f"{title}\n{description}"
+    return bool(EXTERNAL_ENTRY_PATTERN.search(combined))
+
+
+def _format_structured_summary(giveaway: Giveaway, primary_handle: str) -> str:
+    """Erzeugt eine kompakte, klar strukturierte Übersicht für Log und Prüfung."""
+    handle = giveaway.host_handle.strip()
+    if handle and not handle.startswith("@"):
+        handle = f"@{handle}"
+    account_label = handle or "unbekannt"
+
+    steps: list[str] = []
+    if giveaway.like_required:
+        steps.append("Like")
+    if giveaway.follow_required:
+        steps.append("Follow")
+    if giveaway.comment_required:
+        steps.append("Kommentar")
+    if giveaway.tags_needed > 0:
+        tag_target = primary_handle or "Freund"
+        steps.append(f"{giveaway.tags_needed}x Markierung ({tag_target})")
+    steps_text = " + ".join(steps) if steps else "Direkt unter dem Post prüfen"
+
+    prize_text = giveaway.prize_description.strip() or giveaway.title.strip()
+    deadline_text = giveaway.deadline_raw.strip() or (
+        str(giveaway.deadline) if giveaway.deadline else "keine Angabe"
+    )
+    region_text = giveaway.region.strip() or "Unbekannt"
+
+    return (
+        f"🎁 Preis: {prize_text} | "
+        f"👤 Account: {account_label} | "
+        f"✅ Direkt-Teilnahme: {steps_text} | "
+        f"🌍 Region: {region_text} | "
+        f"⏳ Frist: {deadline_text} | "
+        f"🔗 {giveaway.target_url}"
+    )
 
 
 async def _fetch_all(sources: list[dict[str, Any]], concurrency: int = 5):
@@ -131,7 +209,7 @@ def _build_giveaway(
         deadline=data.get("deadline"),
         deadline_raw=str(data.get("deadline_raw") or "")[:120],
         region=str(data.get("region") or "Unbekannt"),
-        platform=str(data.get("platform") or "Web"),
+        platform="Instagram",
         host_handle=host_handle[:100],
         like_required=bool(data.get("like_required")),
         follow_required=bool(data.get("follow_required")),
@@ -167,20 +245,26 @@ async def run_scan(args: argparse.Namespace) -> int:
     errors: list[str] = []
     fetched: list[tuple[dict[str, Any], fetcher.Candidate]] = []
     items_seen = 0
+    non_instagram_or_external = 0
 
     for source, candidates, error in await _fetch_all(sources):
         if error:
             errors.append(f"{source['name']}: {error}")
             _log(f"   ⚠️  {source['name']}: {error}")
-        relevant = [
-            candidate
-            for candidate in candidates
-            if fetcher.matches_keyword(candidate.title, candidate.description)
-        ]
-        items_seen += len(relevant)
-        fetched.extend((source, candidate) for candidate in relevant)
+        for candidate in candidates:
+            if not fetcher.matches_keyword(candidate.title, candidate.description):
+                continue
+            cand_url = canonical_url(candidate.url)
+            if _requires_external_website(candidate.title, candidate.description, cand_url):
+                non_instagram_or_external += 1
+                continue
+            items_seen += 1
+            fetched.append((source, candidate))
 
-    _log(f"🔎 Geprüfte Meldungen: {items_seen}")
+    _log(
+        f"🔎 Geprüfte Instagram-Meldungen: {items_seen} "
+        f"(ohne direkten IG-Post/mit externer Seite verworfen: {non_instagram_or_external})"
+    )
 
     analyses = await _analyze_all(fetched) if fetched else []
     rng = random.Random()
@@ -188,6 +272,7 @@ async def run_scan(args: argparse.Namespace) -> int:
     run_seen: set[str] = set()
 
     counters = {
+        "non_ig_or_external": non_instagram_or_external,
         "duplicates": 0,
         "story": 0,
         "tags": 0,
@@ -200,6 +285,10 @@ async def run_scan(args: argparse.Namespace) -> int:
 
     for source, candidate, data in analyses:
         target_url = canonical_url(candidate.url)
+        if _requires_external_website(candidate.title, candidate.description, target_url):
+            counters["non_ig_or_external"] += 1
+            continue
+
         u_hash = url_hash(target_url)
         t_hash = title_hash(candidate.title)
         if u_hash in run_seen or history.seen(u_hash, t_hash):
@@ -263,19 +352,34 @@ async def run_scan(args: argparse.Namespace) -> int:
         )
         todo = telegram_notifier.build_todo_line(giveaway, primary_handle)
         _log(f"🎯 {giveaway.title} · Score {score} · {todo}")
+        _log(f"   ↳ {_format_structured_summary(giveaway, primary_handle)}")
         if warning:
             _log(f"   ⚠️  {warning}")
 
         if args.dry_run or not config.enabled:
             counters["listed"] += 1
-            sent_items.append({"title": giveaway.title, "score": score, "sent": False})
+            sent_items.append(
+                {
+                    "title": giveaway.title,
+                    "url": giveaway.target_url,
+                    "score": score,
+                    "sent": False,
+                }
+            )
             continue
 
         ok = await telegram_notifier.send_giveaway(giveaway, force=True)
         if ok:
             counters["sent"] += 1
             history.record(u_hash, t_hash, target_url=target_url, status=STATUS_SENT)
-            sent_items.append({"title": giveaway.title, "score": score, "sent": True})
+            sent_items.append(
+                {
+                    "title": giveaway.title,
+                    "url": giveaway.target_url,
+                    "score": score,
+                    "sent": True,
+                }
+            )
         else:
             # Nicht merken: der nächste Lauf versucht es erneut.
             counters["failed"] += 1
@@ -285,7 +389,10 @@ async def run_scan(args: argparse.Namespace) -> int:
 
     _log("")
     _log("— Zusammenfassung —")
-    _log(f"Quellen: {len(sources)} · Meldungen: {items_seen} · Duplikate: {counters['duplicates']}")
+    _log(
+        f"Quellen: {len(sources)} · IG-Meldungen: {items_seen} · "
+        f"Fremd-/Extern-Filter: {counters['non_ig_or_external']} · Duplikate: {counters['duplicates']}"
+    )
     _log(
         f"Übersprungen: {counters['story']} Story-Pflicht · {counters['tags']} mehrere Markierungen"
     )
