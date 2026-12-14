@@ -1,7 +1,15 @@
 {
   "version": 1,
-  "updated_at": "2026-12-14T17:26:09Z",
+  "updated_at": "2026-12-14T18:54:02Z",
   "entries": [
+    {
+      "id": "28e4043c89b3728ee6872696b6f623ea236e52df",
+      "url_hash": "28e4043c89b3728ee6872696b6f623ea236e52df",
+      "title_hash": "dce3179443344da7c7889b8698e7ebdad6b1f6d0",
+      "url": "https://news.google.com/rss/articles/CBMiVkFVX3lxTE0xSUJIWDNSZlBFQXUtVTRHSFNOUGhNNmEzdXhDTW5GS0tTXzNzX29UQ0p2amRmVFVOQXNmQlhFWm9CZVVRTERQZHdoMkI3Y0djNVJWcjdR?oc=5",
+      "status": "sent",
+      "at": "2026-12-14T18:54:02Z"
+    },
     {
       "id": "b56e075ec60ac85c4dde1728b2907a451a7b251b",
       "url_hash": "b56e075ec60ac85c4dde1728b2907a451a7b251b",
