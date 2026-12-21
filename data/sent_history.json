@@ -1,7 +1,31 @@
 {
   "version": 1,
-  "updated_at": "2026-12-21T13:33:25Z",
+  "updated_at": "2026-12-21T14:42:39Z",
   "entries": [
+    {
+      "id": "50fadf7c8f4e1c880bd56c8ad6b609173fa328d0",
+      "url_hash": "50fadf7c8f4e1c880bd56c8ad6b609173fa328d0",
+      "title_hash": "3232fd082672c6ae046774e4fb0076e8c3756182",
+      "url": "https://news.google.com/rss/articles/CBMiVkFVX3lxTE0xNmpsR3J4cjE4NDRzeGpqSzlRbGZwWnFlZ20wUnBkQW1zbjFwZnA3dmFaeHlsWnNkTGd5UUdYVHpCOU9wdk1sRENsbkZuVzl4VFRibkZ3?oc=5",
+      "status": "below_score",
+      "at": "2026-12-21T14:42:39Z"
+    },
+    {
+      "id": "16710e12a1dec1bdd7ea5688526e04f24ae8060c",
+      "url_hash": "16710e12a1dec1bdd7ea5688526e04f24ae8060c",
+      "title_hash": "6d3c00cdb2fa82785da9ec6c030a0f1a77788e00",
+      "url": "https://news.google.com/rss/articles/CBMiUkFVX3lxTE5DSVFVVTJVTVdWdmZ5WExpMVNNaENUeVhNV1YycWp1ck1JM1l5NDRGRDlVT1paR0kzZEE1Q2laTTBwZUM1MkJhQVBManZ2OWh0X0E?oc=5",
+      "status": "below_score",
+      "at": "2026-12-21T14:42:39Z"
+    },
+    {
+      "id": "1600dee4743f5c607311c9c2dff502df221ed4fd",
+      "url_hash": "1600dee4743f5c607311c9c2dff502df221ed4fd",
+      "title_hash": "9f70dc90e8a8e528f104143f26256136d0940dcb",
+      "url": "https://news.google.com/rss/articles/CBMiUkFVX3lxTE80R3p4bVphbllycFl2dk9XZ3Q4REU1SzlOOGJpNlpQSUJocl9BY0NDRklLWVdTSVh6TzA0TFN2WmJuUGVHUmxKSno1SUZIN1VHTnc?oc=5",
+      "status": "below_score",
+      "at": "2026-12-21T14:42:39Z"
+    },
     {
       "id": "daf8f5adce7df3bb1ca09e0adb2474d81df592b3",
       "url_hash": "daf8f5adce7df3bb1ca09e0adb2474d81df592b3",
