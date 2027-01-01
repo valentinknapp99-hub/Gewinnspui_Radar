@@ -1,7 +1,15 @@
 {
   "version": 1,
-  "updated_at": "2027-01-01T22:31:57Z",
+  "updated_at": "2027-01-01T23:24:02Z",
   "entries": [
+    {
+      "id": "b1fb9297c63f17167178dc923bfc64fdcc658f58",
+      "url_hash": "b1fb9297c63f17167178dc923bfc64fdcc658f58",
+      "title_hash": "ce606cd7f21d2c9dd12337f0e9eea116917ebf30",
+      "url": "https://news.google.com/rss/articles/CBMiVkFVX3lxTE82WVpVYUV4dHZ5VWIxMC10WTRyaGJCR3BkYlp6SnJNMFE2UUlfc29EMVhBNVVBbk1QRnhiRDJUaUpydTBmM3NTSXRtdDZOUzFnZGEtVXFB?oc=5",
+      "status": "skipped",
+      "at": "2027-01-01T23:24:02Z"
+    },
     {
       "id": "7ce4c1908b5e64a71e757b1f3424b0b8c77501f6",
       "url_hash": "7ce4c1908b5e64a71e757b1f3424b0b8c77501f6",
